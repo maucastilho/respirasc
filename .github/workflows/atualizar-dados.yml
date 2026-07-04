@@ -1,0 +1,145 @@
+name: RespirAlert SC — Atualização Automática de Dados
+
+on:
+  schedule:
+    # Executa no primeiro dia de cada mês às 03:00 UTC
+    - cron: "0 3 1 * *"
+
+  # Permite execução manual pelo painel do GitHub Actions
+  workflow_dispatch:
+    inputs:
+      forcar_fallback:
+        description: "Forçar uso de dados de fallback (true/false)"
+        required: false
+        default: "false"
+
+jobs:
+  atualizar-dados:
+    name: Coletar, Processar e Publicar
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write  # necessário para commit automático
+
+    steps:
+      # -----------------------------------------------------------------------
+      # 1. Checkout do repositório
+      # -----------------------------------------------------------------------
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # -----------------------------------------------------------------------
+      # 2. Configurar Python
+      # -----------------------------------------------------------------------
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      # -----------------------------------------------------------------------
+      # 3. Instalar dependências
+      # -----------------------------------------------------------------------
+      - name: Instalar dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests pandas pysus 2>/dev/null || pip install requests pandas
+          echo "Dependências instaladas com sucesso"
+
+      # -----------------------------------------------------------------------
+      # 4. Coleta DATASUS
+      # -----------------------------------------------------------------------
+      - name: Coletar internações DATASUS
+        env:
+          FORCAR_FALLBACK: ${{ github.event.inputs.forcar_fallback }}
+        run: |
+          cd scripts
+          python coleta_datasus.py
+        continue-on-error: true  # não interrompe se falhar (usa fallback)
+
+      # -----------------------------------------------------------------------
+      # 5. Coleta INMET
+      # -----------------------------------------------------------------------
+      - name: Coletar dados climáticos INMET
+        env:
+          INMET_TOKEN: ${{ secrets.INMET_TOKEN }}
+        run: |
+          cd scripts
+          python coleta_inmet.py
+        continue-on-error: true
+
+      # -----------------------------------------------------------------------
+      # 6. Processamento e cálculo de indicadores
+      # -----------------------------------------------------------------------
+      - name: Processar dados e calcular indicadores
+        run: |
+          cd scripts
+          python processa_dados.py
+          python calcula_indicadores.py
+
+      # -----------------------------------------------------------------------
+      # 7. Verificar integridade dos arquivos gerados
+      # -----------------------------------------------------------------------
+      - name: Verificar arquivos gerados
+        run: |
+          echo "=== Verificação de integridade ==="
+          for f in data/internacoes_sc.csv data/clima_sc.csv data/dataset_final.csv data/indicadores_sc.json data/municipios_sc.json; do
+            if [ -f "$f" ]; then
+              linhas=$(wc -l < "$f")
+              echo "✅ $f — $linhas linhas/bytes"
+            else
+              echo "⚠️  $f — NÃO ENCONTRADO"
+            fi
+          done
+
+      # -----------------------------------------------------------------------
+      # 8. Commit automático dos dados atualizados
+      # -----------------------------------------------------------------------
+      - name: Commit e push dos dados atualizados
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "RespirAlert Bot"
+
+          git add data/
+          git add src/ || true
+
+          # Verifica se há alterações para commitar
+          if git diff --staged --quiet; then
+            echo "Nenhuma alteração nos dados — commit pulado."
+          else
+            DATA_ATUAL=$(date +'%d/%m/%Y %H:%M UTC')
+            git commit -m "chore(data): atualização automática de dados — $DATA_ATUAL
+
+          - internacoes_sc.csv atualizado (DATASUS/SIH-SUS)
+          - clima_sc.csv atualizado (INMET)
+          - dataset_final.csv regenerado
+          - indicadores_sc.json recalculados
+          - municipios_sc.json atualizado
+
+          Executado pelo GitHub Actions em $DATA_ATUAL"
+
+            git push
+            echo "✅ Dados publicados com sucesso!"
+          fi
+
+      # -----------------------------------------------------------------------
+      # 9. Resumo da execução
+      # -----------------------------------------------------------------------
+      - name: Resumo da execução
+        if: always()
+        run: |
+          echo "### 📊 RespirAlert SC — Resumo da Atualização" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Arquivo | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|---------|--------|" >> $GITHUB_STEP_SUMMARY
+          for f in data/internacoes_sc.csv data/clima_sc.csv data/dataset_final.csv data/indicadores_sc.json data/municipios_sc.json; do
+            if [ -f "$f" ]; then
+              echo "| \`$f\` | ✅ OK |" >> $GITHUB_STEP_SUMMARY
+            else
+              echo "| \`$f\` | ❌ Ausente |" >> $GITHUB_STEP_SUMMARY
+            fi
+          done
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Executado em:** $(date +'%d/%m/%Y às %H:%M UTC')" >> $GITHUB_STEP_SUMMARY

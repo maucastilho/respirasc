@@ -1,0 +1,20 @@
+[
+  {
+    "timestamp": "2026-06-23T11:10:16.288711",
+    "modulo": "inicializacao",
+    "sucesso": true,
+    "mensagem": "Dados de demonstração gerados. Pipeline pronto para execução real."
+  },
+  {
+    "timestamp": "2026-06-23T11:16:02.843661",
+    "modulo": "calcula_indicadores",
+    "sucesso": true,
+    "mensagem": "20 municípios processados, 187289 internações"
+  },
+  {
+    "timestamp": "2026-06-23T22:15:38.670708",
+    "modulo": "calcula_indicadores",
+    "sucesso": true,
+    "mensagem": "20 municípios processados, 187289 internações"
+  }
+]
